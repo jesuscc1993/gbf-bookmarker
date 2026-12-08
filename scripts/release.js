@@ -1,50 +1,50 @@
-const { copyFile, copyFolder, createPath, remove } = require('./file-utils');
-const { execute } = require('./cmd-utils');
+const { existsSync } = require('fs');
+const path = require('path');
+const { executeFile } = require('./cmd-utils');
+const { copyFile, copyFolder, readDirectory, remove } = require('./file-utils');
 
-const buildPath = 'build';
-const assetsPath = 'assets';
-const srcPath = 'src';
-const vendorPath = 'vendor';
-const manifestPath = 'manifest.json';
-const packagePath = 'package.json';
+const rootPath = path.resolve(__dirname, '..');
+const buildPath = path.join(rootPath, 'build');
+const releaseFiles = [
+  'assets',
+  'manifest.json',
+  'package.json',
+  'src',
+  'vendor',
+];
 
-const blacklistedExtensions = ['scss', 'css.map'];
+const run = () => {
+  if (!existsSync(buildPath)) {
+    throw new Error(
+      'Build output not found. Run the build command before releasing.',
+    );
+  }
 
-const run = async () => {
-  remove(buildPath);
-  createPath(buildPath);
+  executeFile('git', ['checkout', 'release'], { cwd: rootPath });
 
-  copyFileToBuild(manifestPath);
-  copyFolderToBuild(assetsPath);
-  copyFolderToBuild(srcPath);
-  copyFolderToBuild(vendorPath);
+  releaseFiles.forEach((file) => remove(path.join(rootPath, file)));
 
-  removeBlacklistedFiles();
+  readDirectory(buildPath).forEach((entry) => {
+    const sourcePath = path.join(buildPath, entry.name);
+    const destinationPath = path.join(rootPath, entry.name);
 
-  execute('git checkout release');
-
-  remove(assetsPath);
-  remove(manifestPath);
-  remove(srcPath);
-  remove(vendorPath);
-  remove(packagePath);
-
-  copyFolder(buildPath, `.`);
-  remove(buildPath);
-};
-
-const copyFileToBuild = (path) => {
-  copyFile(`${path}`, `${buildPath}/${path}`);
-};
-
-const copyFolderToBuild = (path) => {
-  copyFolder(`${path}`, `${buildPath}/${path}`);
-};
-
-const removeBlacklistedFiles = () => {
-  blacklistedExtensions.forEach((blacklistedExtension) => {
-    remove(`${buildPath}/**/*.${blacklistedExtension}`);
+    if (entry.isDirectory()) {
+      copyFolder(sourcePath, destinationPath);
+    } else {
+      copyFile(sourcePath, destinationPath);
+    }
   });
+
+  remove(buildPath);
 };
 
-run();
+if (require.main === module) {
+  try {
+    run();
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+exports.run = run;
